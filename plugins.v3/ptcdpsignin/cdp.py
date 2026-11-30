@@ -307,7 +307,7 @@ class CDPSession:
 
     @contextmanager
     def page(self, url: str = "about:blank", cookie: str = "") -> Iterator[CDPPage]:
-        """创建后台标签并附加；无论异常或取消，都只关闭本次创建的 Target。"""
+        """创建普通前台标签并附加；无论成功、失败或取消，都关闭本次创建的标签。"""
         connection = CDPConnection(self.get_browser_ws_url(), self.timeout, self.stop_event)
         target_id = None
         try:
@@ -315,7 +315,7 @@ class CDPSession:
             # 创建请求发出后收回 Target ID，才能在并发取消时关闭自有页面。
             _check_stop(self.stop_event)
             target_id = connection.call("Target.createTarget", {
-                "url": "about:blank", "background": True, "hidden": True,
+                "url": "about:blank",
             }, timeout=min(self.timeout, 5), cleanup=True).get("targetId")
             if not target_id:
                 raise CDPClientError("浏览器没有返回新页面 ID")
