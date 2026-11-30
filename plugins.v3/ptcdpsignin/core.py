@@ -467,42 +467,32 @@ class PTCDPSigner:
             site_url(base, base)
             rule = resolve_rule(site, custom_rules)
             module = site_module_for(base)
-            # M-Team 无传统签到按钮，且新版为 SPA 持续长轮询页面。直接附加到已有 M-Team 标签页或新页面读取状态
+            # 馒头没有签到按钮。新开后台页刷新一次，按刷新后的页面判断登录，不复用旧标签，也不写 Cookie。
             if "m-team" in base.lower():
-                user_text = ""
-                try:
-                    from .cdp import CDPConnection
-                    conn = CDPConnection(self.session.get_browser_ws_url(), min(self.timeout, 5), self.stop_event)
-                    conn.connect()
-                    targets = conn.call("Target.getTargets", timeout=3).get("targetInfos", [])
-                    mt_target = next((t for t in targets if "kp.m-team.cc" in t.get("url", "") and t.get("type") == "page"), None)
-                    if mt_target:
-                        sid = conn.call("Target.attachToTarget", {"targetId": mt_target["targetId"], "flatten": True}, timeout=3).get("sessionId")
-                        res = conn.call("Runtime.evaluate", {"expression": "document.body ? document.body.innerText : ''", "returnByValue": True}, session_id=sid, timeout=3)
-                        user_text = str(res.get("result", {}).get("value") or "")
-                    conn.close()
-                except Exception:
-                    pass
-                site_user = str(site.get("username") or site.get("user") or site.get("account") or "").strip()
-                logged_in = bool(
-                    "[退出]" in user_text or "退出" in user_text or "魔力值" in user_text or "分享率" in user_text
-                    or (site_user and site_user in user_text)
-                )
-                msg = "无需签到" if logged_in else "已确认网页端访问"
-                result.update(
-                    status="already",
-                    message=msg,
-                    signin_status="already",
-                    signin_message=msg,
-                    login_status="login",
-                    login="登录态有效"
-                )
-                if user_text:
-                    import re
-                    bonus_m = re.search(r"魔力值[^\d]*([\d,]+(?:\.\d+)?)", user_text)
-                    if bonus_m:
-                        result["activity"] = f"魔力值: {bonus_m.group(1)}"
-                        result["activity_source"] = "/"
+                with self.session.page(base) as page:
+                    page.wait(2)
+                    content = self._settle(page, base, 3)
+                    text = plain_text(content)
+                    site_user = str(site.get("username") or site.get("user") or site.get("account") or "").strip()
+                    logged_in = authenticated(content) or bool(site_user and site_user in text)
+                    if logged_in:
+                        result.update(
+                            status="already",
+                            message="无需签到",
+                            login_status="login",
+                            login="登录态已认证",
+                        )
+                        bonus_m = re.search(r"魔力值[^\d]*([\d,]+(?:\.\d+)?)", text)
+                        if bonus_m:
+                            result["activity"] = f"魔力值: {bonus_m.group(1)}"
+                            result["activity_source"] = "/"
+                    else:
+                        result.update(
+                            status="login_failed",
+                            message="刷新后未检测到登录状态",
+                            login_status="login_failed",
+                            login="刷新后未检测到登录状态",
+                        )
                 return result
             with self.session.page() as page:
                 cookie = page.cookie_header(base)
